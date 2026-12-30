@@ -1,65 +1,86 @@
-# Active Directory Lab
+# Active Directory Attack & Detection Lab
 
-In this lab , I tried to make my own lab to test AD attacks, and in this repository will be updated and making attacks scenarios step by step and showing at the same time the logs in a SIEM tool (splunk).
+A self-built lab for practising common **Active Directory attacks** and, just as
+importantly, **detecting them** in a SIEM. Every scenario follows the same loop:
+run the attack from a Kali box, watch the events land in **Splunk**, identify the
+tell-tale signature, then harden the domain so the attack no longer works.
 
-## Architecture :
-<img width="1920" height="1080" alt="Honeypot STEPS" src="/images/lab-archi.png" />
-**Note: ** the address ip may change from scenario to scenario.
+The goal is not only to *perform* attacks, but to understand the **log evidence**
+each one leaves behind — the view a blue team actually works from.
 
-## Steps of configuration :
-### Splunk server Configuration :
-1 - Download Splunk Entreprise Edition from splunk.com
-2 - Download Ubuntu server (.iso image)
-3 - After Ubuntu Server Configuration : 
-```
-sudo apt install virtualbox-guest-additions-iso
-sudo apt install virtualbox-guest-utils
-```
-4 - allow Folders Sharing, and add the Splunk .iso directory
-5 - In ubuntu server :
+![Lab architecture](docs/images/lab-architecture.png)
 
-```
-cd ~
-mkdir share
-sudo mount -o groupe_name uid=1000,gid=1000 Splunk_Image_DIR share/
-sudo dpkg -i splunk_file.deb
-sudo -u splunk /opt/splunk/bin/splunk/ enable boot-start
-```
-6 - Check the server_ip:8000 and login with your credentials
+---
 
-### Machines Configuration
+## Lab at a glance
 
-1 - Download The Splunk Universal Forwarder
-2 - Add server_address:9997 for forwarding data
-3 - Install Sysmon and configure it.
-4 - Go to : C:\Program Files\SplunkUniversalForwarder/etc/local
-5 - Add inputs.conf with this configuration :
+| | |
+|---|---|
+| **Domain** | `myAD.local` |
+| **Domain Controller** | `ADDC01` — Windows Server 2022 (`192.168.10.7`) |
+| **SIEM** | Splunk Enterprise on Ubuntu Server (`192.168.10.10:8000`), index `endpoint` |
+| **Log sources** | Splunk Universal Forwarder + **Sysmon** on every Windows host |
+| **Perimeter** | pfSense firewall / router with Suricata IDS |
+| **Attacker** | Kali Linux on the internal subnet |
+| **Network** | `192.168.10.0/24`, gateway `192.168.10.1` |
+
+> IP addresses may change slightly from one scenario to the next; each scenario
+> states the addresses it uses.
+
+---
+
+## Repository layout
 
 ```
-[WinEventLog://Application]
-index = endpoint
-disabled = false
-
-[WinEventLog://Security]
-index = endpoint
-disabled = false
-
-[WinEventLog://System]
-index = endpoint
-disabled = false
-
-[WinEventLog://Microsoft-Windows-Sysmon/Operational]
-index = endpoint
-disabled = false
-renderXml = true
-
-source = XmlWinEventLog:Microsoft-Windows-Sysmon/Operational
-
+.
+├── docs/            Architecture, network topology and diagrams
+├── setup/           Build the lab: Splunk, forwarders, pfSense, the domain
+├── enumeration/     Recon of the domain from an unauthenticated foothold
+├── hardening/       Defensive baseline — GPOs and NTFS permissions
+├── attacks/         The scenarios (attack → detection → mitigation)
+└── tools/           Helper scripts (recon, password spraying, wordlists)
 ```
-We do this configuration to collect all the logs from Event Viewer, in windows logs (Application, Secuirty and System)
-**NOTE: ** this inputs.conf collect application,security,system and sysmon logs and forward it to Splunk Server.
-6 - And Now your server is ready to recieve data from machines
-## Automating creation of users, groups, machines using .ps1 scripts
 
-## Attacks
-Scenario 1 : [Brute Forcing with crowbar for RDP](https://github.com/Maaamouni/Active-Directory-Lab/tree/main/scenarios/scenario-1)
+---
+
+## Attack scenarios
+
+Each scenario is self-contained and follows the same template:
+**Context → Attack → Detection in Splunk → Mitigation**.
+
+| # | Scenario | Technique | MITRE ATT&CK | Key detection |
+|---|----------|-----------|--------------|---------------|
+| 01 | [RDP brute force](attacks/01-rdp-bruteforce/) | Credential brute force over RDP (`crowbar`) | [T1110](https://attack.mitre.org/techniques/T1110/) | `EventCode=4625` burst |
+| 02 | [LLMNR / NBT-NS poisoning](attacks/02-llmnr-poisoning/) | Spoof name resolution, capture & crack NetNTLMv2 (`responder`, `hashcat`) | [T1557.001](https://attack.mitre.org/techniques/T1557/001/) | NTLMv2 auth to attacker host |
+| 03 | [SMB relay](attacks/03-smb-relay/) | Relay NTLM auth without SMB signing (`ntlmrelayx`) | [T1557.001](https://attack.mitre.org/techniques/T1557/001/) | Anomalous network logon `4624` type 3 |
+| 04 | [Kerberoasting](attacks/04-kerberoasting/) | Request & crack service tickets (`kerbrute`, SPN roasting) | [T1558.003](https://attack.mitre.org/techniques/T1558/003/) | `EventCode=4769` RC4 tickets |
+| 05 | [WinRM lateral movement](attacks/05-winrm-lateral/) | Remote execution over WinRM / PSRemoting | [T1021.006](https://attack.mitre.org/techniques/T1021/006/) | `4624` logon + WinRM `5985` activity |
+
+Supporting phases: [**Enumeration**](enumeration/) (what the attacker learns first)
+and [**Hardening**](hardening/) (the GPO baseline the attacks are tested against).
+
+---
+
+## Building the lab
+
+Start-to-finish build instructions live in [`setup/`](setup/):
+
+1. [Splunk server](setup/01-splunk-server.md) — the SIEM
+2. [Universal Forwarder & Sysmon](setup/02-universal-forwarder.md) — ship Windows logs
+3. [Domain Controller](setup/03-domain-controller.md) — `myAD.local`, users and groups
+4. [pfSense firewall](setup/04-pfsense-firewall.md) — perimeter and IDS
+
+---
+
+## What this lab demonstrates
+
+- Standing up a Windows AD domain with a realistic logging pipeline (Sysmon + forwarders + Splunk)
+- Executing and, crucially, **reading** the forensic trail of common AD attacks
+- Mapping each attack to **MITRE ATT&CK** and to concrete Windows Event IDs
+- Applying a **defensive baseline** (GPOs, NTFS, protocol hardening) and verifying it works
+
+> ⚠️ **Scope & ethics.** Everything here runs in an isolated, self-owned virtual
+> lab for learning blue- and red-team fundamentals. The captured hashes,
+> wordlists and credentials in this repo are throwaway lab artifacts. Never run
+> these techniques against systems you do not own or are not explicitly
+> authorised to test.

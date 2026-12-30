@@ -1,0 +1,22 @@
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# PowerShell / editor backups
+*.ps1.save
+*.bak
+
+# Local notes not meant for the repo
+scratch/
+TODO.local.md
+
+# Loot that should NOT be committed in a real engagement.
+# (The lab keeps its throwaway artifacts explicitly committed; uncomment
+#  these if you reuse this structure for real, authorized work.)
+# *.hash
+# loot/
+# *.ntds
